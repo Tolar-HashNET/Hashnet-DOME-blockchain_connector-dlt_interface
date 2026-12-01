@@ -34,7 +34,7 @@ Subscription listings must match creation without response mutation corrupting s
 
 ## Task 4: Publish and prepare GitOps
 
-- [ ] Review and commit source/tests/docs; update versioned release manifest and publish a fresh `mainnet-v2-YYYYMMDD-*` tag through existing Actions.
-- [ ] Verify both platforms/anonymous digest, rerun Desmos acceptance against the published artifact, and obtain an independent final code/release review.
-- [ ] From latest GitOps upstream `main`, change only production HashNET image tag and wrapper version, preserving Maria's URLs/dependencies/Secrets. Lint/render and inspect the exact diff.
-- [ ] Push fork branch and open a prefilled compare/PR page, stopping before Create pull request. Never deploy.
+- [x] Review and commit source/tests/docs; update versioned release manifest and publish a fresh `mainnet-v2-YYYYMMDD-*` tag through existing Actions.
+- [x] Verify both platforms/anonymous digest, rerun Desmos acceptance against the published ARM64 artifact filesystem using its own runtime, and obtain an independent final code/release review. See `deployment/desmos-acceptance-20261201.json`.
+- [x] From latest GitOps upstream `main`, change only production HashNET image tag and wrapper version, preserving Maria's URLs/dependencies/Secrets. Lint/render and inspect the exact diff.
+- [x] Push fork branch and open a prefilled compare/PR page, stopping before Create pull request. Safari shows the correct upstream `main`, fork branch, mergeable status, one commit and two files. No PR was submitted and no deployment was performed.

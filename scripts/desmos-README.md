@@ -21,6 +21,52 @@ pass its absolute `--adapter-entry /path/to/build/src/server.js`; add
 `--expect-startup-failure` to require actual Desmos to reject its GET subscription
 404 during startup. This negative mode does not publish a transaction.
 
+When Docker storage cannot hold another image, `--adapter-rootfs
+/private/tmp/EXPORT/rootfs` accepts a separately exported **published ARM64 OCI
+filesystem**, with no Docker pull, image load or rebuild. Export the immutable
+index using a checksum-verified OCI tool, verify its layer digests, and safely
+apply whiteouts/extract without following links into the host. This runner does
+not download or extract arbitrary archives.
+
+Keep exact raw `index.json`, ARM64 `manifest.json`, `config.json` and
+`oci-rootfs-identity.json` beside `rootfs/`. The receipt has:
+
+```json
+{
+  "schemaVersion": 1,
+  "image": "ghcr.io/tolar-hashnet/dome-connector-dlt-interface@sha256:INDEX",
+  "platform": "linux/arm64",
+  "indexDigest": "sha256:INDEX",
+  "manifestDigest": "sha256:ARM64_MANIFEST",
+  "configDigest": "sha256:ARM64_CONFIG",
+  "verifiedLayerDigests": ["sha256:EACH_LAYER_IN_MANIFEST_ORDER"],
+  "extraction": "Verified OCI export tool/version, exact digest and safe extraction command",
+  "rootfsTreeSha256": "sha256:SEALED_TREE"
+}
+```
+
+Compute the tree seal **after the verified export** using
+`node scripts/desmos-rootfs.cjs hash /private/tmp/EXPORT/rootfs`. The tree seal
+records file content, modes and symlinks; it proves the exported tree stays
+unchanged, while the verified OCI exporter establishes its layer provenance.
+The runner verifies the raw index/manifest/config hash chain, ARM64 selection,
+published startup configuration, tree seal and ARM64 ELF Node. It rejects
+symlinks above the root, special filesystem objects and dotenv files. Symlink
+resolution follows Linux chroot semantics instead of host absolute links.
+
+The cached, digest-pinned Debian amd64 image supplies only `/usr/sbin/chroot`
+and the Docker namespace. Its QEMU bootstrap executes the published ARM64 shell,
+Node binary, dynamic libraries, entrypoint, dependencies and built server on the
+Linux ARM64 kernel. The rootfs bind and container root are read only. Startup
+drops all capabilities then enables only `SYS_CHROOT`, `SETUID` and `SETGID`,
+which GNU chroot needs to enter the root and drop to `1000:1000`; `no-new-privileges`
+prevents later privilege gains. Acceptance checks `/proc/1/status` to require
+UID/GID1000, zero effective/permitted runtime capabilities and NoNewPrivs1.
+Adapter RPC and callback URLs use the fixture's network IP, avoiding DNS inside
+the exported root. Normal source and Docker image modes retain their existing
+behavior. Evidence records the published identity, bootstrap identity, runtime
+credentials/capabilities and matching rootfs tree digests before and after the run.
+
 For a separately launched fresh disposable V2 network, replace `--bin-dir` with
 `--rpc-url http://127.0.0.1:PORT/jsonrpc`. The runner requires the checked-in DOME
 runtime, public fixture key 1's exact disposable genesis balance and zero nonce

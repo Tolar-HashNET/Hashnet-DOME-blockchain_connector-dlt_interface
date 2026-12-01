@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "finishedAt": "2026-12-01T17:01:41.429Z",
+  "sourceCommit": "9922dbd05734bb4cb52f18150e42260a8c1755d5",
+  "image": "ghcr.io/tolar-hashnet/dome-connector-dlt-interface@sha256:177d99977c51a2d658053c0a6e2e1ff8386a6c71ce9c22cd88f1676cfbe69f54",
+  "platform": "linux/arm64",
+  "registry": {
+    "image": "ghcr.io/tolar-hashnet/dome-connector-dlt-interface:mainnet-v2-20261201-desmos",
+    "indexDigest": "sha256:177d99977c51a2d658053c0a6e2e1ff8386a6c71ce9c22cd88f1676cfbe69f54",
+    "anonymous": true,
+    "platforms": {
+      "amd64": {
+        "manifestDigest": "sha256:519d5ae8258da6d420c2bd868b5ad6b3615bf792f505e6901a1e864bbf24b41d",
+        "configDigest": "sha256:86434338ef6a4d764f479093132d94f978f163fbd00441f9653b0827fe1842cd",
+        "compressedLayerBytes": 167110408,
+        "revision": "9922dbd05734bb4cb52f18150e42260a8c1755d5"
+      },
+      "arm64": {
+        "manifestDigest": "sha256:7e420cac60dca0a4013a7c292f89f399687e12256b1621d6c45e6356482a37b3",
+        "configDigest": "sha256:7987dfe847049154a1a58f5217590dd79fa048bc11d11ec748359acb7d26fb9b",
+        "compressedLayerBytes": 167177766,
+        "revision": "9922dbd05734bb4cb52f18150e42260a8c1755d5"
+      }
+    },
+    "sourceCommit": "9922dbd05734bb4cb52f18150e42260a8c1755d5"
+  },
+  "desmosImage": "in2workspace/in2-desmos-api@sha256:1743263b6185647bfdadd2e3568a32b081a9fdc3033598aa56a5ea18abc5b640",
+  "mode": "exact verified exported image filesystem; cached Debian supplies only the chroot bootstrap and Docker namespace",
+  "bootstrap": {
+    "image": "debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e",
+    "imageId": "sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e",
+    "platform": "linux/amd64",
+    "startupCapabilities": [
+      "SYS_CHROOT",
+      "SETUID",
+      "SETGID"
+    ],
+    "runtimeUser": "1000:1000",
+    "noNewPrivileges": true
+  },
+  "runtime": {
+    "uid": 1000,
+    "gid": 1000,
+    "effectiveCapabilities": "0000000000000000",
+    "permittedCapabilities": "0000000000000000",
+    "noNewPrivileges": true,
+    "commandLine": [
+      "node",
+      "build/src/server.js"
+    ]
+  },
+  "rootfsBefore": {
+    "digest": "sha256:e0217b5c68b86ac804b47efae7642c97b7e539f1df4eac4d3721ebb6b0717543",
+    "entries": 24024,
+    "regularFileBytes": 420238913
+  },
+  "rootfsAfter": {
+    "digest": "sha256:e0217b5c68b86ac804b47efae7642c97b7e539f1df4eac4d3721ebb6b0717543",
+    "entries": 24024,
+    "regularFileBytes": 420238913
+  },
+  "criticalFiles": {
+    "/usr/local/bin/node": "sha256:bb71f797d1b3d156d012c59b152c413cf7d4940156cafcde28f1731201ceaf1c",
+    "/usr/local/bin/docker-entrypoint.sh": "sha256:a15ac9589c04baf9da95b08e0e79b5cf1d75ab8dc64e06a5e68e4ceb0ad7c8ea",
+    "/usr/src/app/build/src/server.js": "sha256:b69f57d5e372124d4ed80a98ad6d311f0618559f557859a5df32f90b118bec89",
+    "/usr/src/app/package.json": "sha256:5ccf6a5d1d5811ce00c7a8aeb3c3f7d4309693a167ce5e0bb93557cf1f7d3c68",
+    "/usr/src/app/package-lock.json": "sha256:cb39728c24448aa9b94664b36f146be61601fc148dbff699cb34650eb2a5074d"
+  },
+  "outcome": "PASS: broker -> actual Desmos -> actual adapter -> real V2 chain -> callback -> actual Desmos -> broker",
+  "gates": {
+    "subscriptionCreation": true,
+    "restartDiscovery": true,
+    "senderFromActualTransaction": true,
+    "producerAuditStates": [
+      "RECEIVED",
+      "CREATED",
+      "PUBLISHED"
+    ],
+    "consumerAuditStates": [
+      "RECEIVED",
+      "RETRIEVED",
+      "PUBLISHED"
+    ],
+    "brokerWriteCount": 1,
+    "missingSenderRejected": true,
+    "untrustedSenderRejected": true
+  },
+  "tests": {
+    "jest": 51,
+    "realValidatorCleanup": 3
+  },
+  "fixtureBoundaries": [
+    "public disposable key 1",
+    "local genesis with checked-in DOME runtime",
+    "NGSI-LD broker",
+    "trust-list YAML for key 1",
+    "M2M credential/verifier/token endpoint",
+    "external entity API",
+    "callback recording proxy (unchanged request body)"
+  ],
+  "rawEvidenceDirectory": "/private/tmp/dome-desmos-compat-published-20261201",
+  "sourceEvidenceDirectory": "/private/tmp/dome-desmos-compat-source-20261201-final",
+  "baselineEvidenceDirectory": "/private/tmp/dome-desmos-compat-baseline-20261201",
+  "productionDeployment": false,
+  "mainnetTransactions": false,
+  "prCreated": false
+}

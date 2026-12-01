@@ -11,6 +11,7 @@ const {launch, reserve, stopChild} = require('./desmos-local-v2.cjs');
 const {converters} = require('@tolar/web3-plugin-tolar');
 
 const DESMOS = 'in2workspace/in2-desmos-api@sha256:1743263b6185647bfdadd2e3568a32b081a9fdc3033598aa56a5ea18abc5b640';
+const ROOTFS_BOOTSTRAP = 'debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e';
 const PUBLIC_KEY_1 = '0x' + '0'.repeat(63) + '1';
 const SENDER = '0x7e5f4552091a69125d5dfcb7b8c2659029395bdf';
 const ORGANIZATION = 'DOME-DESMOS-COMPAT-DISPOSABLE';
@@ -20,28 +21,31 @@ const options = {};
 for (let n = 2; n < process.argv.length; n++) {
   const flag = process.argv[n];
   if (['--help', '--expect-startup-failure'].includes(flag)) options[flag.slice(2)] = true;
-  else if (['--bin-dir', '--rpc-url', '--adapter-image', '--adapter-entry', '--artifacts', '--docker-host'].includes(flag)) {
+  else if (['--bin-dir', '--rpc-url', '--adapter-image', '--adapter-entry', '--adapter-rootfs', '--artifacts', '--docker-host'].includes(flag)) {
     if (!process.argv[n + 1] || process.argv[n + 1].startsWith('--')) throw Error(`Missing value for ${flag}`);
     options[flag.slice(2)] = process.argv[++n];
   } else throw Error(`Unknown option ${flag}`);
 }
 if (options.help) {
   console.log('node scripts/desmos-acceptance.cjs --bin-dir /path/to/HashNET-v2/build-clang22 [--adapter-image image@sha256:digest] [--artifacts /path]\n' +
+    'Capacity workaround: --adapter-rootfs /private/tmp/VERIFIED-EXPORT/rootfs (see scripts/desmos-README.md).\n' +
     'Or supply --rpc-url http://127.0.0.1:PORT/jsonrpc for a fresh disposable fixture-key-1 chain.\n' +
     'Source mode uses build/src/server.js; --adapter-entry overrides it. --expect-startup-failure proves GET subscription incompatibility.');
   process.exit(0);
 }
-if (options['adapter-image'] && options['adapter-entry']) throw Error('Choose an adapter image or a source entry');
+if (['adapter-image', 'adapter-entry', 'adapter-rootfs'].filter(key => options[key]).length > 1) {
+  throw Error('Choose one adapter image, verified rootfs or source entry');
+}
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const prefix = `dome-desmos-compat-${process.pid}-${Date.now().toString(36)}`;
 const artifacts = resolve(options.artifacts || join(repo, 'artifacts', `desmos-compat-${stamp}`));
 mkdirSync(artifacts, {recursive: true});
 const dockerHost = options['docker-host'] || process.env.DOCKER_HOST || 'unix:///Users/josip/.docker/run/docker.sock';
 const containers = [];
-let networkCreated = false, v2, adapterChild, adapterFd;
+let networkCreated = false, v2, adapterChild, adapterFd, adapterRootfs;
 const cancellation = new AbortController();
 let cleaning;
-const evidence = {desmosImage: DESMOS, adapter: options['adapter-image'] || resolve(options['adapter-entry'] || join(repo, 'build/src/server.js')),
+const evidence = {desmosImage: DESMOS, adapter: options['adapter-image'] || options['adapter-rootfs'] || resolve(options['adapter-entry'] || join(repo, 'build/src/server.js')),
   startedAt: new Date().toISOString(), artifacts, resources: {network: prefix, containers},
   real: ['Desmos v2.0.3 pinned OCI image', 'PostgreSQL 17', 'HashNET adapter source or selected image',
     'HashNET V2 execution and transaction sender lookup'],
@@ -118,6 +122,16 @@ function cleanup() {
   if (networkCreated) {
     try {docker(['network', 'rm', prefix]);} catch (error) {evidence.cleanupErrors ||= []; evidence.cleanupErrors.push(error.message);}
   }
+  if (adapterRootfs) {
+    try {
+      evidence.rootfsAfterRun = require('./desmos-rootfs.cjs').treeDigest(adapterRootfs.root);
+      assert.equal(evidence.rootfsAfterRun.digest, adapterRootfs.tree.digest, 'Read-only published rootfs changed during acceptance');
+    } catch (error) {
+      evidence.cleanupErrors ||= [];
+      evidence.cleanupErrors.push(error.message);
+      process.exitCode = 1;
+    }
+  }
   evidence.finishedAt = new Date().toISOString();
   save('result.json', evidence);
   })();
@@ -132,6 +146,15 @@ for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
 
 async function main() {
   console.log(`Actual Desmos acceptance artifacts: ${artifacts}`);
+  if (options['adapter-rootfs']) {
+    adapterRootfs = require('./desmos-rootfs.cjs').validate(options['adapter-rootfs']);
+    const bootstrap = JSON.parse(docker(['image', 'inspect', ROOTFS_BOOTSTRAP]))[0];
+    assert.equal(bootstrap.Architecture, 'amd64');
+    evidence.adapter = adapterRootfs.identity.image;
+    evidence.rootfs = {...adapterRootfs, bootstrap: {image: ROOTFS_BOOTSTRAP, imageId: bootstrap.Id,
+      platform: 'linux/amd64', startupCapabilities: ['SYS_CHROOT', 'SETUID', 'SETGID'],
+      runtimeUser: '1000:1000', noNewPrivileges: true}};
+  }
   const fixture = JSON.parse(readFileSync(join(repo, 'test/fixtures/v2-dome-mainnet.json')));
   let rpcUrl = options['rpc-url'];
   if (rpcUrl) {
@@ -179,11 +202,27 @@ async function main() {
   assert.equal(await rpc(`${fixtureUrl}/rpc`, 'eth_chainId'), '0x1');
   evidence.containerToLoopbackRpc = 'verified via host.docker.internal; validators remain bound to 127.0.0.1';
 
-  const adapterEnv = {RPC_ADDRESS: options['adapter-image'] ? 'http://fixture:8080/rpc' : rpcUrl,
+  const fixtureIp = JSON.parse(docker(['inspect', fixtureContainer]))[0].NetworkSettings.Networks[prefix].IPAddress;
+  assert(/^\d{1,3}(\.\d{1,3}){3}$/.test(fixtureIp), 'Fixture container must have an IPv4 network address');
+  const adapterEnv = {RPC_ADDRESS: adapterRootfs ? `http://${fixtureIp}:8080/rpc` : options['adapter-image'] ? 'http://fixture:8080/rpc' : rpcUrl,
     PRIVATE_KEY: PUBLIC_KEY_1, DOME_EVENTS_CONTRACT_ADDRESS: converters.toTolHexAddress(fixture.source.address),
     DOME_EVENTS_CONTRACT_ABI: JSON.stringify(fixture.abi), DOME_PRODUCTION_BLOCK_NUMBER: '1', ISS};
-  let adapterUrl, adapterDomain, callbackUrl;
-  if (options['adapter-image']) {
+  let adapterUrl, adapterDomain, callbackUrl, rootfsAdapter;
+  if (adapterRootfs) {
+    rootfsAdapter = run('adapter', ROOTFS_BOOTSTRAP, ['--pull', 'never', '--platform', 'linux/amd64',
+      '--cpus', '1', '--memory', '384m', '--read-only', '--cap-drop', 'ALL',
+      '--cap-add', 'SYS_CHROOT', '--cap-add', 'SETUID', '--cap-add', 'SETGID',
+      '--security-opt', 'no-new-privileges:true', '-p', '127.0.0.1::8080',
+      '--mount', `type=bind,src=${adapterRootfs.root},dst=/published,readonly`,
+      ...adapterRootfs.publishedEnvironment.flatMap(value => ['-e', value]),
+      ...Object.entries(adapterEnv).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
+      '--entrypoint', '/usr/sbin/chroot'],
+      ['--userspec=1000:1000', '/published', '/bin/sh', '-c',
+        'cd /usr/src/app && exec /usr/local/bin/docker-entrypoint.sh node build/src/server.js']);
+    adapterUrl = published(rootfsAdapter);
+    adapterDomain = 'http://adapter:8080';
+    callbackUrl = `http://${fixtureIp}:8080/callback`;
+  } else if (options['adapter-image']) {
     const adapter = run('adapter', options['adapter-image'], ['--cpus', '1', '--memory', '384m',
       '-p', '127.0.0.1::8080', ...Object.entries(adapterEnv).flatMap(([k, v]) => ['-e', `${k}=${v}`])]);
     adapterUrl = published(adapter);
@@ -214,6 +253,16 @@ async function main() {
     evidence.sourceAdapterBind = '127.0.0.1 (test process listen shim; actual server startup and scheduler retained)';
   }
   await eventually(async () => (await http(`${adapterUrl}/health`)).status === 200, 'real adapter');
+  if (rootfsAdapter) {
+    const status = docker(['exec', rootfsAdapter, '/bin/cat', '/proc/1/status']);
+    save('rootfs-adapter-process-status.txt', status);
+    evidence.rootfs.runtime = require('./desmos-rootfs.cjs').runtimeIdentity(status);
+    const info = JSON.parse(docker(['inspect', rootfsAdapter]))[0];
+    assert.equal(info.HostConfig.ReadonlyRootfs, true);
+    assert(info.Mounts.some(mount => mount.Destination === '/published' && mount.RW === false), 'Published rootfs mount must be read only');
+    evidence.rootfs.runtime.commandLine = docker(['exec', rootfsAdapter, '/bin/cat', '/proc/1/cmdline']).split('\0').filter(Boolean);
+    assert.deepEqual(evidence.rootfs.runtime.commandLine, ['node', 'build/src/server.js']);
+  }
   const initialSubscriptions = await http(`${adapterUrl}/api/v1/subscribe`);
   save('subscriptions-before.json', initialSubscriptions);
 

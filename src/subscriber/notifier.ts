@@ -25,6 +25,14 @@ class Notifier {
         return this._subscribers.size;
     }
 
+    public subscriptions() {
+        return Array.from(this._subscribers, ([notificationEndpoint, {filter}]) => ({
+            eventTypes: [...filter.eventTypes],
+            metadata: [...(filter.metadata ?? [])],
+            notificationEndpoint
+        }));
+    }
+
     public add(notificationEndpoint: string, filter: SubscriberFilter) {
         this._subscribers.set(
             notificationEndpoint,
@@ -33,7 +41,7 @@ class Notifier {
                     baseURL: notificationEndpoint,
                     timeout: 2000,
                     headers: {"Content-Type": "application/json"}
-                }), filter: filter
+                }), filter: {...filter, eventTypes: [...filter.eventTypes], metadata: [...(filter.metadata ?? [])]}
             }
         );
     }

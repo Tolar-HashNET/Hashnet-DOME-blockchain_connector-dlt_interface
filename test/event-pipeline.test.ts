@@ -1,6 +1,6 @@
 import {createServer, IncomingMessage, Server, ServerResponse} from "http";
 import {AddressInfo} from "net";
-import {RpcPastEvent} from "@tolar/web3-plugin-tolar";
+import {converters, RpcPastEvent} from "@tolar/web3-plugin-tolar";
 import {AbiEventFragment, Web3} from "web3";
 import {EventPuller} from "../src/subscriber/puller";
 import {DomeEvent, toDomeEvent} from "../src/utils/types";
@@ -43,7 +43,8 @@ const expectedEvent: DomeEvent = {
     previousEntityHash: previous,
     eventType: "ProductOffering",
     dataLocation: "https://example.test/entity",
-    relevantMetadata: ["region:EU"]
+    relevantMetadata: ["region:EU"],
+    ethereumAddress: "0x3434343434343434343434343434343434343434"
 };
 
 function rpcEvent(blockIndex = 2001, data = encodedData): RpcPastEvent {
@@ -76,6 +77,16 @@ function rawRpcEvent(blockIndex = 2001, data = encodedData) {
     };
 }
 
+function rawRpcTransaction() {
+    return {
+        transaction_hash: "9a".repeat(32), block_hash: "bc".repeat(32), transaction_index: 0,
+        sender_address: converters.toTolHexAddress("0x" + "34".repeat(20)).slice(2),
+        receiver_address: contract.slice(2), value: "0", gas: "100000", gas_price: "1", data: "",
+        nonce: "0", network_id: 1, confirmation_timestamp: 1705401561000,
+        gas_used: "50000", gas_refunded: "0", new_address: "", output: "", excepted: false, exception: 0
+    };
+}
+
 async function readJson(request: IncomingMessage): Promise<any> {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(Buffer.from(chunk));
@@ -103,12 +114,12 @@ async function close(server: Server) {
 
 describe("mainnet event decoding", () => {
     it("reads the deployed publisherAddress field instead of an absent origin field", () => {
-        expect(toDomeEvent(rpcEvent(), web3, EVENT_ABI.inputs!)).toEqual(expectedEvent);
+        expect(toDomeEvent(rpcEvent(), web3, EVENT_ABI.inputs!, expectedEvent.ethereumAddress)).toEqual(expectedEvent);
     });
 
     it("continues decoding older ABI events whose publisher field was named origin", () => {
         const oldInputs = EVENT_ABI.inputs!.map(input => input.name === "publisherAddress" ? {...input, name: "origin"} : input);
-        expect(toDomeEvent(rpcEvent(), web3, oldInputs)).toEqual(expectedEvent);
+        expect(toDomeEvent(rpcEvent(), web3, oldInputs, expectedEvent.ethereumAddress)).toEqual(expectedEvent);
     });
 
     it.each([
@@ -119,7 +130,7 @@ describe("mainnet event decoding", () => {
             ["uint256", "uint256", "address", "string", "string", "string[]"],
             ["702", timestamp.toString(), "0x" + "78".repeat(20), "ProductOffering", "https://example.test/entity", ["region:EU"]]
         );
-        expect(toDomeEvent(rpcEvent(2001, data), web3, EVENT_ABI.inputs!)).toEqual({
+        expect(toDomeEvent(rpcEvent(2001, data), web3, EVENT_ABI.inputs!, expectedEvent.ethereumAddress)).toEqual({
             ...expectedEvent,
             timestamp: expectedTimestamp
         });
@@ -127,6 +138,54 @@ describe("mainnet event decoding", () => {
 });
 
 describe("event pull cursor", () => {
+    it.each(["transaction hash", "block hash", "sender checksum", "failed transaction", "missing transaction"])(
+        "retries the same page rather than emitting an event with an invalid %s", async failure => {
+        let invalid = true;
+        const fixture = await serve(async (req, res) => {
+            const call = await readJson(req);
+            let result: any;
+            if (call.method === "tol_getBlockCount") result = 2001;
+            else if (call.method === "tol_getPastEventsFromBlocks") result = {past_events: [rawRpcEvent()]};
+            else if (call.method === "tol_getTransaction") {
+                result = rawRpcTransaction();
+                if (invalid) {
+                    if (failure === "transaction hash") result.transaction_hash = "dd".repeat(32);
+                    if (failure === "block hash") result.block_hash = "dd".repeat(32);
+                    if (failure === "sender checksum") result.sender_address = result.sender_address.slice(0, -8) + "00000000";
+                    if (failure === "failed transaction") result.excepted = true;
+                    if (failure === "missing transaction") result = {};
+                }
+            } else throw new Error("Unexpected RPC " + call.method);
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify({jsonrpc: "2.0", id: call.id, result}));
+        });
+        try {
+            const puller = new EventPuller(fixture.url, contract, EVENT_ABI, 2001);
+            await expect(puller.pull()).rejects.toThrow();
+            expect(puller.fromBlockIdx).toBe(2001);
+            invalid = false;
+            expect(await puller.pull()).toEqual([expectedEvent]);
+            expect(puller.fromBlockIdx).toBe(2002);
+        } finally { await close(fixture.server); }
+    });
+    it("looks up a shared transaction only once for multiple logs in a page", async () => {
+        let lookups = 0;
+        const fixture = await serve(async (req, res) => {
+            const call = await readJson(req);
+            let result: any;
+            if (call.method === "tol_getBlockCount") result = 2001;
+            else if (call.method === "tol_getPastEventsFromBlocks") result = {past_events: [rawRpcEvent(), rawRpcEvent()]};
+            else if (call.method === "tol_getTransaction") { lookups++; result = rawRpcTransaction(); }
+            else throw new Error("Unexpected RPC " + call.method);
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify({jsonrpc: "2.0", id: call.id, result}));
+        });
+        try {
+            const events = await new EventPuller(fixture.url, contract, EVENT_ABI, 2001).pull();
+            expect(events).toEqual([expectedEvent, expectedEvent]);
+            expect(lookups).toBe(1);
+        } finally { await close(fixture.server); }
+    });
     it("pulls pages of at most 1000 inclusive blocks through the latest visible index", async () => {
         const ranges: number[][] = [];
         const {server, url} = await serve(async (req, res) => {
@@ -139,6 +198,8 @@ describe("event pull cursor", () => {
                 const [, , from, to] = call.params;
                 ranges.push([from, to]);
                 result = {past_events: from <= 2001 && to >= 2001 ? [rawRpcEvent()] : []};
+            } else if (call.method === "tol_getTransaction") {
+                result = rawRpcTransaction();
             } else {
                 throw new Error(`Unexpected RPC method: ${call.method}`);
             }
@@ -167,6 +228,8 @@ describe("event pull cursor", () => {
             if (call.method === "tol_getPastEventsFromBlocks") {
                 ranges.push(call.params.slice(2));
                 result = {past_events: [rawRpcEvent(17, malformed ? "0x01" : encodedData)]};
+            } else if (call.method === "tol_getTransaction") {
+                result = rawRpcTransaction();
             }
             res.setHeader("Content-Type", "application/json");
             res.end(JSON.stringify({jsonrpc: "2.0", id: call.id, result}));
@@ -194,6 +257,10 @@ describe("event pull cursor", () => {
                 res.end(JSON.stringify({jsonrpc: "2.0", id: call.id, result: 17}));
                 return;
             }
+            if (call.method === "tol_getTransaction") {
+                res.end(JSON.stringify({jsonrpc: "2.0", id: call.id, result: rawRpcTransaction()}));
+                return;
+            }
             ranges.push(call.params.slice(2));
             res.end(JSON.stringify(fail ?
                 {jsonrpc: "2.0", id: call.id, error: {code: -32000, message: "temporary read failure"}} :
@@ -213,6 +280,45 @@ describe("event pull cursor", () => {
 });
 
 describe("event notifications", () => {
+    it("subscription snapshots cannot mutate the stored callback filters", () => {
+        let isolatedNotifier!: typeof notifier;
+        jest.isolateModules(() => { isolatedNotifier = require("../src/subscriber/notifier"); });
+        const filter = {eventTypes: ["ProductOffering"], metadata: ["prd"], ownIss: publisher};
+        isolatedNotifier.add("http://desmos-copy.test/notifications", filter);
+        filter.eventTypes.push("UnintendedEvent"); filter.metadata.push("sbx");
+        const first = isolatedNotifier.subscriptions().find(subscription => subscription.notificationEndpoint === "http://desmos-copy.test/notifications")!;
+        first.eventTypes.push("UnintendedEvent"); first.metadata.push("sbx");
+        expect(isolatedNotifier.subscriptions().find(subscription => subscription.notificationEndpoint === "http://desmos-copy.test/notifications")).toEqual({
+            eventTypes: ["ProductOffering"], metadata: ["prd"], notificationEndpoint: "http://desmos-copy.test/notifications"
+        });
+    });
+    it("enriches callbacks from the confirmed transaction sender, not the event's author argument", async () => {
+        let isolatedNotifier!: typeof notifier;
+        jest.isolateModules(() => { isolatedNotifier = require("../src/subscriber/notifier"); });
+        const received: any[] = [];
+        const callback = await serve(async (req, res) => {
+            received.push(await readJson(req)); res.statusCode = 204; res.end();
+        });
+        const source = await serve(async (req, res) => {
+            const call = await readJson(req);
+            const result = call.method === "tol_getBlockCount" ? 2001 :
+                call.method === "tol_getPastEventsFromBlocks" ? {past_events: [rawRpcEvent()]} :
+                call.method === "tol_getTransaction" ? {
+                    transaction_hash: "9a".repeat(32), block_hash: "bc".repeat(32), transaction_index: 0,
+                    sender_address: converters.toTolHexAddress("0x" + "34".repeat(20)).slice(2),
+                    receiver_address: contract.slice(2), value: "0", gas: "100000", gas_price: "1", data: "",
+                    nonce: "0", network_id: 1, confirmation_timestamp: 1705401561000,
+                    gas_used: "50000", gas_refunded: "0", new_address: "", output: "", excepted: false, exception: 0
+                } : null;
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify({jsonrpc: "2.0", id: call.id, result}));
+        });
+        try {
+            isolatedNotifier.add(callback.url, {eventTypes: ["ProductOffering"], ownIss: publisher});
+            await isolatedNotifier.notify(await new EventPuller(source.url, contract, EVENT_ABI, 2001).pull());
+            expect(received[0].ethereumAddress).toBe("0x3434343434343434343434343434343434343434");
+        } finally { await close(callback.server); await close(source.server); }
+    });
     it("posts matching own-ISS events regardless of hexadecimal casing", async () => {
         const received: DomeEvent[] = [];
         const {server, url} = await serve(async (req, res) => {

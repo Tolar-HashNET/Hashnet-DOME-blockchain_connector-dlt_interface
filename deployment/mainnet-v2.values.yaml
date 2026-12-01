@@ -6,15 +6,16 @@ access-node:
       dltAdapter:
         # Desmos v2.0.3 uses this REST adapter provider name for HashNET too.
         provider: digitelts
-        internalDomain: http://dlt-adapter-hashnet:8080
-        externalDomain: http://dlt-adapter-hashnet:8080
+        # Keep Maria's restored production route; this rollout updates only the HashNET image.
+        internalDomain: http://dlt-adapter:8080
+        externalDomain: http://dlt-adapter:8080
 
 dlt-adapter-hashnet:
   enabled: true
   fullnameOverride: dlt-adapter-hashnet
   image:
     repository: ghcr.io/tolar-hashnet/dome-connector-dlt-interface
-    tag: mainnet-v2-20261021
+    tag: mainnet-v2-20261201-desmos
     pullPolicy: Always
   existingSecret:
     enabled: true

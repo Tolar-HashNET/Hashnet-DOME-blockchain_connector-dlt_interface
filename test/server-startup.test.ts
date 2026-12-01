@@ -4,6 +4,7 @@ import {AddressInfo} from "net";
 import {SimpleIntervalJob} from "toad-scheduler";
 import {AbiEventFragment, Web3} from "web3";
 import {authorAbi, contract, issuer, entity, previous, testKey} from "./fixtures/publish-config";
+import {converters} from "@tolar/web3-plugin-tolar";
 
 const savedEnv = {...process.env};
 const web3 = new Web3();
@@ -78,6 +79,14 @@ it.each([1, 2_980_965])("starts notifications at the current head or production 
                 ).slice(2),
                 block_index: newBlock, transaction_hash: "ab".repeat(32), block_hash: "cd".repeat(32)
             }] : []};
+        } else if (call.method === "tol_getTransaction") {
+            result = {
+                transaction_hash: "ab".repeat(32), block_hash: "cd".repeat(32), transaction_index: 0,
+                sender_address: converters.toTolHexAddress("0x" + "34".repeat(20)).slice(2), receiver_address: contract.slice(2),
+                value: "0", gas: "100000", gas_price: "1", data: "", nonce: "0", network_id: 1,
+                confirmation_timestamp: 1792535919, gas_used: "50000", gas_refunded: "0", new_address: "", output: "",
+                excepted: false, exception: 0
+            };
         } else {
             throw new Error(`Unexpected RPC method: ${call.method}`);
         }
@@ -119,7 +128,7 @@ it.each([1, 2_980_965])("starts notifications at the current head or production 
         expect(received).toEqual([{
             id: 703, timestamp: 1792535919000, publisherAddress: issuer, entityIDHash: entity,
             previousEntityHash: previous, eventType: "ProductUpdated", dataLocation: "https://example.test/new",
-            relevantMetadata: ["sbx"]
+            relevantMetadata: ["sbx"], ethereumAddress: "0x3434343434343434343434343434343434343434"
         }]);
     } finally {
         releaseFirstHead.resolve();

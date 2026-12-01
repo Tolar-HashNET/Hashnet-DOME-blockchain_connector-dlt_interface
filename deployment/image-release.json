@@ -1,39 +1,29 @@
 {
-  "preparedOn": "2026-10-21",
-  "tag": "mainnet-v2-20261021",
-  "localImage": "dome-connector-dlt-interface:mainnet-v2-20261021",
-  "image": "ghcr.io/tolar-hashnet/dome-connector-dlt-interface:mainnet-v2-20261021",
-  "platforms": ["linux/amd64", "linux/arm64"],
-  "manifestDigest": "sha256:45767a62a079c07b0733c8dd46b8ab9e9eaec9c83586ccc2876f8be0d131b377",
-  "archiveManifestDigest": "sha256:aae1cf007a54564347910f40d4cf3e0e256e2abe293e7eb061db5259aaac77ee",
-  "archive": "artifacts/dome-connector-dlt-interface-mainnet-v2-20261021.tar.gz",
-  "archiveSha256": "674ed0b4b24623a4cb8d3f6fa58a6c44985512869771a45d96723173a30310ff",
+  "preparedOn": "2026-12-01",
+  "tag": "mainnet-v2-20261201-desmos",
+  "image": "ghcr.io/tolar-hashnet/dome-connector-dlt-interface:mainnet-v2-20261201-desmos",
+  "platforms": [
+    "linux/amd64",
+    "linux/arm64"
+  ],
   "source": {
     "repository": "https://github.com/Tolar-HashNET/Hashnet-DOME-blockchain_connector-dlt_interface",
-    "baseCommit": "c9d9a95",
-    "branch": "codex/mainnet-v2-compatibility",
-    "commit": "7cab3747e7edd591d43ca51fc6a179a5c7805e99",
-    "uncommittedChanges": false,
-    "archivePreparedFromUncommittedChanges": true,
-    "contextSha256": "5e4cae7c0859d1fb88c1264535eea8a116f42a66afacc8684caa302e5d2d8520",
-    "contextFiles": 15
+    "branch": "codex/desmos-v2-compatibility",
+    "baseCommit": "e647817663fc02faf88e5df28d91fb0b4e9043b4"
+  },
+  "previousRelease": {
+    "tag": "mainnet-v2-20261021",
+    "manifestDigest": "sha256:45767a62a079c07b0733c8dd46b8ab9e9eaec9c83586ccc2876f8be0d131b377"
   },
   "verification": {
-    "verifiedImage": "ghcr.io/tolar-hashnet/dome-connector-dlt-interface:mainnet-v2-20261021",
-    "verifiedOn": "2026-10-22",
-    "linux/amd64": {"nodeArchitecture": "x64", "anonymousPull": true, "healthStatus": 200, "eventsStatus": 200, "contractSimulation": "passed"},
-    "linux/arm64": {"nodeArchitecture": "arm64", "anonymousPull": true, "healthStatus": 200, "eventsStatus": 200, "contractSimulation": "passed"},
-    "memoryLimit": "384m",
-    "cpuLimit": 0.5,
-    "mainnetTransactionSubmitted": false,
-    "bakedInDotEnvFile": false
+    "unitAndRealValidatorTests": 51,
+    "actualDesmosVersion": "v2.0.3",
+    "actualDesmosImageDigest": "sha256:1743263b6185647bfdadd2e3568a32b081a9fdc3033598aa56a5ea18abc5b640",
+    "fullFlow": "passed source adapter against actual Desmos and four local V2 validators",
+    "oldReleaseStartupRegression": "reproduced GET /api/v1/subscribe 404 shutdown",
+    "publishedArtifact": "pending",
+    "productionDeployment": false
   },
-  "uploaded": true,
-  "uploadedOn": "2026-10-22",
-  "publishRun": "https://github.com/Tolar-HashNET/Hashnet-DOME-blockchain_connector-dlt_interface/actions/runs/39688918764",
-  "visibility": "public",
-  "publicOn": "2026-10-22",
-  "publicPullVerified": true,
-  "organizationPublicPackageCreation": {"enabled": true, "restoreAfterPublication": false},
+  "uploaded": false,
   "deployed": false
 }

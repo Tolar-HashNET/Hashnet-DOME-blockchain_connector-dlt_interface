@@ -221,6 +221,7 @@ describeV2("adapter against an isolated real HashNET V2 validator network", () =
         expect(queried.body).toHaveLength(1);
         expect(queried.body[0]).toMatchObject({
             id: 0, publisherAddress: publisher, entityIDHash: entity, previousEntityHash: previous,
+            ethereumAddress: senderEthereumAddress.toLowerCase(),
             eventType: "ProductOffering", dataLocation: "https://example.test/local-v2/entity",
             relevantMetadata: ["region:EU", "regression:real-v2"]
         });

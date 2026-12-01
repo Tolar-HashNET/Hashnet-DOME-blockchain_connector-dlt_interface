@@ -46,6 +46,10 @@ router.post("/api/v1/publishEvent", async (req: any, resp: any) => {
   }
 });
 
+router.get("/api/v1/subscribe", (req: any, resp: any) => {
+  resp.status(200).json(notifier.subscriptions());
+});
+
 router.post("/api/v1/subscribe", async (req: any, resp: any) => {
   debugLog("Entry call from origin: ", req.headers.origin);
   try {
@@ -68,7 +72,11 @@ router.post("/api/v1/subscribe", async (req: any, resp: any) => {
     }
     try {new URL(notificationEndpoint);} catch {throw new IllegalArgumentError("Invalid notification endpoint.");}
 
-    notifier.add(notificationEndpoint, {eventTypes: eventTypes, ownIss: process.env.ISS!});
+    const metadata = req.body.metadata ?? [];
+    if (!Array.isArray(metadata) || metadata.some(value => typeof value !== "string" || value.trim() === "")) {
+      throw new IllegalArgumentError("metadata must be an array of non-blank strings.");
+    }
+    notifier.add(notificationEndpoint, {eventTypes, metadata, ownIss: process.env.ISS!});
 
     resp.status(201).send("OK");
   } catch (error: any) {

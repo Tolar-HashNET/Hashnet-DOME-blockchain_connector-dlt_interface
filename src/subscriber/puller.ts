@@ -1,6 +1,6 @@
 import {StrHexAddress, StrHexHash, TolarPlugin} from "@tolar/web3-plugin-tolar";
 import {type AbiEventFragment, Web3} from "web3";
-import {DomeEvent, toDomeEvent} from "../utils/types";
+import {DomeEvent, toDomeEvents} from "../utils/types";
 
 
 export const MAX_BLOCKS_PER_PULL = 1000;
@@ -42,9 +42,7 @@ export class EventPuller {
             this._fromBlockIdx,
             toBlockIndex);
 
-        const events = (rpcPastEvent ?? []).map((rpcEvent) => {
-            return toDomeEvent(rpcEvent, this._web3, this._eventDOMEv1Abi.inputs!);
-        });
+        const events = await toDomeEvents(rpcPastEvent ?? [], this._web3, this._eventDOMEv1Abi.inputs!);
 
         this._fromBlockIdx = toBlockIndex + 1;
         return events;

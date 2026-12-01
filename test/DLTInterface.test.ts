@@ -2,7 +2,7 @@ import express from "express";
 import { Server } from "http";
 import { AddressInfo } from "net";
 import { Web3 } from "web3";
-import { proto } from "@tolar/web3-plugin-tolar";
+import { converters, proto } from "@tolar/web3-plugin-tolar";
 import {legacyAbi, authorAbi, contract, issuer, entity, previous, testKey} from "./fixtures/publish-config";
 
 const request = require("supertest");
@@ -16,6 +16,7 @@ let confirmedNonce = 4, pendingReads = 0;
 let acceptedNonces = new Set<number>();
 let estimate = "120000", simulationReverts = false, txReverts = false;
 let timestamp = 1792535919;
+let transactionUnavailable = false;
 
 beforeAll(async () => {
   const chain = express().use(express.json());
@@ -48,11 +49,12 @@ beforeAll(async () => {
         result = hash.slice(2); break;
       }
       case "tol_getTransaction":
+        if (transactionUnavailable) {res.json({jsonrpc: "2.0", id, error: {code: -32000, message: "transaction unavailable"}}); return;}
         if (pendingReads-- > 0) {result = {}; break;}
-        confirmedNonce = Number(signed[signed.length - 1].nonce) + 1;
+        if (signed.length !== 0) confirmedNonce = Number(signed[signed.length - 1].nonce) + 1;
         result = {
         transaction_hash: hash.slice(2), block_hash: hash.slice(2), transaction_index: 0,
-        sender_address: "54" + "11".repeat(24), receiver_address: contract.slice(2),
+        sender_address: converters.toTolHexAddress("0x" + "33".repeat(20)).slice(2), receiver_address: contract.slice(2),
         value: "0", gas: estimate, gas_price: "7", data: "", nonce: "4", network_id: 1,
         confirmation_timestamp: timestamp, gas_used: "100000", gas_refunded: "20000",
         new_address: "", output: "", excepted: txReverts, exception: txReverts ? 1 : 0
@@ -68,6 +70,7 @@ beforeEach(() => {
   process.env = {...savedEnv, PRIVATE_KEY: testKey, RPC_ADDRESS: rpc, ISS: issuer,
     DOME_EVENTS_CONTRACT_ADDRESS: contract, DOME_EVENTS_CONTRACT_ABI: JSON.stringify(legacyAbi), DOME_PRODUCTION_BLOCK_NUMBER: "0"};
   signed = []; calls = []; estimate = "120000"; simulationReverts = false; txReverts = false; timestamp = 1792535919;
+  transactionUnavailable = false;
   confirmedNonce = 4; pendingReads = 0; acceptedNonces = new Set();
   jest.resetModules();
   app = express().use(express.json()).use(require("../src/routes/routes"));
@@ -80,6 +83,25 @@ test("QA health and subscription retain documented response bodies and statuses"
   expect((await request(app).get("/health")).body).toEqual({status: "UP", checks: [{name: "DLT Adapter health check", status: "UP"}]});
   const response = await request(app).post("/api/v1/subscribe").send({eventTypes: ["ProductAdded", "ProductUpdated"], notificationEndpoint: "http://127.0.0.1:8916/adapter_listener"});
   expect(response.status).toBe(201); expect(response.text).toBe("OK");
+});
+test("Desmos can list subscriptions before creation and find the exact subscription afterwards", async () => {
+  expect((await request(app).get("/api/v1/subscribe")).status).toBe(200);
+  expect((await request(app).get("/api/v1/subscribe")).body).toEqual([]);
+  const subscription = {eventTypes: ["ProductOffering"], metadata: ["prd"],
+    notificationEndpoint: "http://desmos:8080/api/v2/notifications/dlt"};
+  expect((await request(app).post("/api/v1/subscribe").send(subscription)).status).toBe(201);
+  expect((await request(app).get("/api/v1/subscribe")).body).toEqual([subscription]);
+  // A repeated subscription for the same callback updates one entry, rather than duplicating notifications.
+  const updated = {...subscription, eventTypes: ["ProductOffering", "ProductSpecification"], metadata: ["prd", "region:EU"]};
+  expect((await request(app).post("/api/v1/subscribe").send(updated)).status).toBe(201);
+  expect((await request(app).get("/api/v1/subscribe")).body).toEqual([updated]);
+});
+test("subscription metadata rejects malformed filters without changing registered subscriptions", async () => {
+  for (const metadata of ["prd", [1], [""]]) {
+    expect((await request(app).post("/api/v1/subscribe").send({eventTypes: ["ProductOffering"], metadata,
+      notificationEndpoint: "http://desmos:8080/api/v2/notifications/dlt"})).status).toBe(400);
+  }
+  expect((await request(app).get("/api/v1/subscribe")).body).toEqual([]);
 });
 test("signed publish uses RPC chain ID, current gas price, nonce and unchanged entity hash", async () => {
   const response = await request(app).post("/api/v1/publishEvent").send(body());
@@ -133,7 +155,20 @@ test("QA date retrieval includes matching V2 events and does not scan three mill
   const response = await request(app).get("/api/v1/events").query({startDate: "0", endDate: "1792535920000"});
   expect(response.status).toBe(200);
   expect(response.body).toEqual([{id: 42, publisherAddress: issuer, entityIDHash: entity, previousEntityHash: previous,
-    eventType: "ProductUpdated", timestamp: 1792535919000, dataLocation: "https://test_marketplace/test?hl=0xabc123", relevantMetadata: ["sbx"]}]);
+    eventType: "ProductUpdated", timestamp: 1792535919000, dataLocation: "https://test_marketplace/test?hl=0xabc123", relevantMetadata: ["sbx"],
+    ethereumAddress: "0x3333333333333333333333333333333333333333"}]);
+  expect(calls).toEqual(["tol_getPastEvents", "tol_getTransaction"]);
+});
+test("retrieved events expose the actual historical transaction sender required by Desmos", async () => {
+  const response = await request(app).get("/api/v1/events").query({startDate: "0", endDate: "1792535920000"});
+  expect(response.status).toBe(200);
+  expect(response.body[0].ethereumAddress).toBe("0x3333333333333333333333333333333333333333");
+});
+test("date queries do not look up senders for excluded historical events", async () => {
+  transactionUnavailable = true;
+  const response = await request(app).get("/api/v1/events").query({startDate: "1792535920000", endDate: "1792535930000"});
+  expect(response.status).toBe(200);
+  expect(response.body).toEqual([]);
   expect(calls).toEqual(["tol_getPastEvents"]);
 });
 test.each(["eventType", "dataLocation", "entityId", "previousEntityHash", "relevantMetadata"])("invalid publish %s is rejected before RPC", async key => {

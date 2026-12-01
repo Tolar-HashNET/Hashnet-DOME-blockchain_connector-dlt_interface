@@ -1,3 +1,7 @@
+# Current rollout note (2026-12-01)
+
+For the Desmos v2.0.3 compatibility release, follow [the compatibility acceptance and rollout boundary](desmos-v2-compatibility.md). The image-only GitOps update retains Maria's restored `http://dlt-adapter:8080` URLs; earlier direct-HashNET routing guidance below is historical and is not part of this rollout. The exact current image/digest and artifact verification status are in `deployment/image-release.json`.
+
 # HashNET V2 mainnet deployment values
 
 Apply `deployment/mainnet-v2.values.yaml` after the supplied access-node values. It targets the supplied wrapper dependencies: `access-node` 1.2.7 and the alias `dlt-adapter-hashnet` of Alastria `dlt-adapter` 8.0.0.

@@ -1,0 +1,6 @@
+{
+  "id": "urn:ngsi-ld:product-offering:desmos-compat",
+  "type": "product-offering",
+  "name": {"type": "Property", "value": "Disposable Desmos compatibility offering"},
+  "lifecycleStatus": {"type": "Property", "value": "Launched"}
+}

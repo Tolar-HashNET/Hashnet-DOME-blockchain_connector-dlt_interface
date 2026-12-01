@@ -1,6 +1,6 @@
 {
   "name": "dome-blockchain-connector-dlt-interface",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "DLT Interface component for DOME project",
   "main": "src/server.ts",
   "dependencies": {
@@ -34,7 +34,8 @@
     "verify:chain": "node build/scripts/verify-chain.js",
     "test": "jest --runInBand",
     "test:watch": "jest --watch --coverage",
-    "test:v2": "jest --runInBand test/v2-network.test.ts"
+    "test:v2": "jest --runInBand test/v2-network.test.ts",
+    "test:desmos": "node scripts/desmos-acceptance.cjs"
   },
   "author": "",
   "license": "ISC",

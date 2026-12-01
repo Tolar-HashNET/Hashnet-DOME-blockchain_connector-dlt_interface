@@ -9,7 +9,7 @@ import {
 
 import { debug } from "debug";
 import { IllegalArgumentError } from "../exceptions/IllegalArgumentError";
-import {DomeEvent, toDomeEvent} from "../utils/types";
+import {decodeDomeEvent, DomeEvent, toDomeEvents} from "../utils/types";
 import {HexString, Web3} from "web3";
 import {retryDecorator} from "ts-retry-promise";
 import {DomeContract} from "../utils/funcs";
@@ -242,18 +242,19 @@ export async function getActiveDOMEEventsByDate(
     throw new IllegalArgumentError("DOME_PRODUCTION_BLOCK_NUMBER is invalid.");
   }
 
-  const domeEvents = allPastEvents
-      .filter(event => event.blockIndex >= productionBlock)
-      .map(rpcPastEvent => toDomeEvent(rpcPastEvent, web3, eventDOMEv1Abi.inputs!))
-      .filter(domeEvent => domeEvent.timestamp >= startDateMs && domeEvent.timestamp <= endDateMs)
-
+  // Select the requested versions before transaction lookups. Excluded history
+  // must neither cause extra RPC reads nor make an unrelated date window fail.
+  const candidates = allPastEvents.filter(event => event.blockIndex >= productionBlock)
+      .map(event => ({event, decoded: decodeDomeEvent(event, web3, eventDOMEv1Abi.inputs!)}))
+      .filter(({decoded}) => decoded.timestamp >= startDateMs && decoded.timestamp <= endDateMs);
   const duplicateEvents = new Set<HexString>();
-  return domeEvents.reverse().filter(domeEvent => {
-    if(duplicateEvents.has(domeEvent.entityIDHash)) {
+  const selected = candidates.reverse().filter(({decoded}) => {
+    if(duplicateEvents.has(decoded.entityIDHash)) {
       return false;
     }
 
-    duplicateEvents.add(domeEvent.entityIDHash);
+    duplicateEvents.add(decoded.entityIDHash);
     return true;
-  }).reverse();
+  }).reverse().map(({event}) => event);
+  return toDomeEvents(selected, web3, eventDOMEv1Abi.inputs!);
 }
